@@ -375,5 +375,46 @@ struct ListHeader
     }
 }");
         }
+
+        [Test]
+        public void UnusedFieldsOfTypesWithStructLayout_AreNotReported()
+        {
+            AnalyzerVerifier.Verify(new UnusedPrivateMemberAnalyzer(), @"
+using System.Runtime.InteropServices;
+
+class NativeCalls
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length;
+        public uint UsedPercent;
+        public ulong Total, Free;
+        private uint reserved;
+        public void {|TF1500:Clear|}() { }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private class MonitorInfo
+    {
+        public int Size;
+    }
+
+    private struct Plain
+    {
+        public int Used;
+        {|TF1500:public int Unused;|}
+    }
+
+    public object Make() => new object[] { new MemoryStatus { Length = 1 }, new MonitorInfo(), new Plain { Used = 1 } };
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct Header
+{
+    public int Length;
+    private int reserved;
+}");
+        }
     }
 }

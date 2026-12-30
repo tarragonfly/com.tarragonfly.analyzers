@@ -202,5 +202,61 @@ partial class AudioPlayer
     public void Jump(string a) { }
 }");
         }
+
+        [Test]
+        public void ExternHalfOfAPartialMethod_IsNotAnOverload()
+        {
+            AnalyzerVerifier.Verify(new SplitOverloadsAnalyzer(), @"
+using System.Runtime.InteropServices;
+
+static partial class Window
+{
+    private static partial int DwmFlush();
+
+    public static int Flush() => DwmFlush();
+}
+
+static partial class Window
+{
+    [DllImport(""dwmapi.dll"")]
+    private static extern partial int DwmFlush();
+}");
+        }
+
+        [Test]
+        public void SplitOverloadsWithExtern_AreReported()
+        {
+            AnalyzerVerifier.Verify(new SplitOverloadsAnalyzer(), @"
+using System.Runtime.InteropServices;
+
+static partial class Window
+{
+    private static partial int {|TF1023:Send|}(int value);
+
+    public static int Run() => Send(1) + Send(1L);
+
+    private static partial int Send(long value);
+}
+
+static partial class Window
+{
+    [DllImport(""user32.dll"")]
+    private static extern partial int Send(int value);
+
+    [DllImport(""user32.dll"")]
+    private static extern partial int Send(long value);
+}
+
+static class Messages
+{
+    [DllImport(""user32.dll"")]
+    private static extern int {|TF1023:Post|}(int value);
+
+    public static int Run() => Post(1) + Post(1L);
+
+    [DllImport(""user32.dll"")]
+    private static extern int Post(long value);
+}");
+        }
     }
 }

@@ -38,11 +38,12 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
     // nested types holding a static method with an attribute, such as a [SettingsProvider] method.
     // Constructors, overrides, interface implementations, event handlers taking (object sender,
     // EventArgs e), Deconstruct, GetEnumerator and GetAwaiter, enum members, which Enum.GetNames,
-    // casts and saved numbers reach without their names, and fields of [Serializable] types aren't
-    // checked; nor are the accessors of a property with an attribute or a [field: ...] one. Methods
-    // wired to a UnityEvent in a scene or prefab are invisible to the code; mark them
-    // [UsedImplicitly]. Reported on the member name, on the accessor, or on the whole field
-    // declaration when none of its fields is used.
+    // casts and saved numbers reach without their names, fields of [Serializable] types, and fields of
+    // [StructLayout] types, which set the size and offsets native code expects, aren't checked; nor
+    // are the accessors of a property with an attribute or a [field: ...] one. Methods wired to a
+    // UnityEvent in a scene or prefab are invisible to the code; mark them [UsedImplicitly]. Reported
+    // on the member name, on the accessor, or on the whole field declaration when none of its fields
+    // is used.
     //
     // Members of Unity objects, such as MonoBehaviours, are checked too, with the Unity and Odin uses
     // above. And a string literal holding a member's name anywhere in the assembly counts as a use,
@@ -198,7 +199,8 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
                 case IEventSymbol eventSymbol:
                     return eventSymbol.ExplicitInterfaceImplementations.IsEmpty && !eventSymbol.IsOverride && !eventSymbol.IsVirtual && !eventSymbol.IsAbstract;
                 case IFieldSymbol field:
-                    return field.ContainingType.TypeKind != TypeKind.Enum && !SymbolNames.HasAttribute(field.ContainingType, "System.SerializableAttribute");
+                    return field.ContainingType.TypeKind != TypeKind.Enum && !SymbolNames.HasAttribute(field.ContainingType, "System.SerializableAttribute")
+                        && !SymbolNames.HasAttribute(field.ContainingType, "System.Runtime.InteropServices.StructLayoutAttribute");
                 case INamedTypeSymbol type:
                     return type.ContainingType != null && !IsCreatedByUnity(type) && !HoldsAttributedStaticMethod(type);
                 default:

@@ -26,7 +26,8 @@ namespace TarragonFly.Analyzers.Rules.Readability
     // checked. Reported once per group, on the first overload.
     //
     // A partial type is checked across all its parts, as if they were one file, so overloads split
-    // between two partial files are reported.
+    // between two partial files are reported. Both halves of a partial method count as one method.
+    // The implementing half has a body or is extern, like the ones [LibraryImport] generates.
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class SplitOverloadsAnalyzer : ScopedAnalyzer
     {
@@ -167,10 +168,10 @@ namespace TarragonFly.Analyzers.Rules.Readability
             }
         }
 
-        // The body half of a partial method is the same method as its declaration, not an overload.
         private static bool IsPartialImplementation(MethodDeclarationSyntax method)
         {
-            return method.Modifiers.Any(SyntaxKind.PartialKeyword) && (method.Body != null || method.ExpressionBody != null);
+            return method.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && (method.Body != null || method.ExpressionBody != null || method.Modifiers.Any(SyntaxKind.ExternKeyword));
         }
 
         // Accessibility, static and abstract, in a fixed order so "static public" matches "public

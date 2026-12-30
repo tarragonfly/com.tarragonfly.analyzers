@@ -164,5 +164,85 @@ class Spine
     }
 }");
         }
+
+        [Test]
+        public void LocalsUsedInsideADeconstructionTarget_CountAsRead()
+        {
+            AnalyzerVerifier.Verify(new DeadStoreAnalyzer(), @"
+using System;
+using System.Text;
+
+class Bitmap
+{
+    void SetPixel(byte[] pixels, int pixel)
+    {
+        int at = pixel * 4;
+        (pixels[at], pixels[at + 1]) = (1, 2);
+    }
+
+    void SetNested(byte[] pixels, int pixel)
+    {
+        int at = pixel * 4;
+        (pixels[0], (pixels[at], pixels[1])) = (1, (2, 3));
+    }
+
+    void SetSpan(byte[] pixels, int start)
+    {
+        Span<byte> to = pixels.AsSpan(start);
+        (to[0], to[1]) = (1, 2);
+    }
+
+    void SetProperties(string text)
+    {
+        StringBuilder builder = new StringBuilder(text);
+        (builder.Length, builder.Capacity) = (1, 64);
+    }
+
+    void SetFromParameter(byte[] pixels, int at)
+    {
+        at = Compute();
+        (pixels[at], pixels[0]) = (1, 2);
+    }
+
+    void IndexIsReadBeforeTheStores(int[] pixels, int pixel)
+    {
+        int at = pixel * 4;
+        (at, pixels[at]) = (Compute(), 2);
+        int next = pixel * 8;
+        (pixels[next], pixels[0]) = ({|TF1502:next = Compute()|}, 2);
+    }
+
+    static int Compute() => 1;
+}");
+        }
+
+        [Test]
+        public void LocalsADeconstructionOverwrites_AreReported()
+        {
+            AnalyzerVerifier.Verify(new DeadStoreAnalyzer(), @"
+class Bitmap
+{
+    int Overwrite(int[] pixels, int pixel)
+    {
+        int {|TF1502:first = Compute()|};
+        int {|TF1502:second = Compute()|};
+        int {|TF1502:third = Compute()|};
+        int at = pixel * 4;
+        (first, (second, pixels[at])) = (1, (2, 3));
+        (third, _) = (4, 5);
+        return first + second + third;
+    }
+
+    int Swap()
+    {
+        int left = Compute();
+        int right = Compute();
+        (left, right) = (right, left);
+        return left - right;
+    }
+
+    static int Compute() => 1;
+}");
+        }
     }
 }

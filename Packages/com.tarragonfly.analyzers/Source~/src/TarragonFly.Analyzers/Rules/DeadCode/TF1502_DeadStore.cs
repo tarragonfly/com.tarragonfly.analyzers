@@ -29,7 +29,8 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
     //
     // A compound assignment such as "a += x" reads the old value, so the store just before it isn't
     // dead. And a compound assignment whose result is never read is reported even
-    // when its right side reads the same variable, as in "a += a".
+    // when its right side reads the same variable, as in "a += a". A deconstruction such as
+    // "(pixels[at], count) = (1, 2);" stores count and reads pixels and at.
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class DeadStoreAnalyzer : ScopedAnalyzer
     {
@@ -201,8 +202,8 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
         private static List<Access> Accesses(BasicBlock block, Dictionary<CaptureId, ISymbol> targets)
         {
             List<Access> accesses = new List<Access>();
-            foreach (IOperation operation in block.Operations) Walk(operation, accesses, targets);
-            if (block.BranchValue != null) Walk(block.BranchValue, accesses, targets);
+            foreach (IOperation operation in block.Operations) AddAccessesInExecutionOrder(operation, accesses, targets);
+            if (block.BranchValue != null) AddAccessesInExecutionOrder(block.BranchValue, accesses, targets);
             return accesses;
         }
 
@@ -224,31 +225,29 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
             return targets;
         }
 
-        // Accesses in the order the code runs them.
-        private static void Walk(IOperation operation, List<Access> accesses, Dictionary<CaptureId, ISymbol> targets)
+        private static void AddAccessesInExecutionOrder(IOperation operation, List<Access> accesses, Dictionary<CaptureId, ISymbol> targets)
         {
             switch (operation)
             {
                 case IFlowCaptureOperation capture when targets.ContainsKey(capture.Id):
                     return;
-                case IFlowCaptureReferenceOperation captured when targets.TryGetValue(captured.Id, out ISymbol variable):
-                    // Outside an assignment target, as in the null check of "a ??= b", this reads the variable.
+                case IFlowCaptureReferenceOperation capturedRead when targets.TryGetValue(capturedRead.Id, out ISymbol variable):
                     accesses.Add(new Access(AccessKind.Read, variable, null));
                     return;
                 case ISimpleAssignmentOperation assignment when Target(assignment.Target, targets) is ISymbol target:
-                    Walk(assignment.Value, accesses, targets);
+                    AddAccessesInExecutionOrder(assignment.Value, accesses, targets);
                     bool unpacked = assignment.Syntax is AssignmentExpressionSyntax written && (written.Left is TupleExpressionSyntax || written.Left is DeclarationExpressionSyntax);
                     SyntaxNode store = !unpacked && (assignment.Syntax is VariableDeclaratorSyntax || assignment.Syntax is AssignmentExpressionSyntax) ? assignment.Syntax : null;
                     accesses.Add(new Access(AccessKind.Write, target, store));
                     return;
                 case ICompoundAssignmentOperation compound when Target(compound.Target, targets) is ISymbol target:
                     accesses.Add(new Access(AccessKind.Read, target, null));
-                    Walk(compound.Value, accesses, targets);
+                    AddAccessesInExecutionOrder(compound.Value, accesses, targets);
                     accesses.Add(new Access(AccessKind.Write, target, compound.Syntax));
                     return;
                 case ICoalesceAssignmentOperation coalesce when Target(coalesce.Target, targets) is ISymbol target:
                     accesses.Add(new Access(AccessKind.Read, target, null));
-                    Walk(coalesce.Value, accesses, targets);
+                    AddAccessesInExecutionOrder(coalesce.Value, accesses, targets);
                     accesses.Add(new Access(AccessKind.Write, target, coalesce.Syntax));
                     return;
                 case IIncrementOrDecrementOperation step when Target(step.Target, targets) is ISymbol target:
@@ -260,11 +259,14 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
                     accesses.Add(new Access(AccessKind.Write, passed, null));
                     return;
                 case IDeconstructionAssignmentOperation deconstruction:
-                    Walk(deconstruction.Value, accesses, targets);
-                    foreach (IOperation target in deconstruction.Target.DescendantsAndSelf())
+                    List<ISymbol> stored = new List<ISymbol>();
+                    foreach (IOperation element in DeconstructionElements(deconstruction.Target))
                     {
-                        if (Variable(target) is ISymbol variable) accesses.Add(new Access(AccessKind.Write, variable, null));
+                        if (Variable(element) is ISymbol variable) stored.Add(variable);
+                        else AddAccessesInExecutionOrder(element, accesses, targets);
                     }
+                    AddAccessesInExecutionOrder(deconstruction.Value, accesses, targets);
+                    foreach (ISymbol variable in stored) accesses.Add(new Access(AccessKind.Write, variable, null));
                     return;
                 case ILocalReferenceOperation reference:
                     accesses.Add(new Access(reference.IsDeclaration ? AccessKind.Write : AccessKind.Read, reference.Local, null));
@@ -275,7 +277,17 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
                 case IFlowAnonymousFunctionOperation _:
                     return;
             }
-            foreach (IOperation child in operation.ChildOperations) Walk(child, accesses, targets);
+            foreach (IOperation child in operation.ChildOperations) AddAccessesInExecutionOrder(child, accesses, targets);
+        }
+
+        private static IEnumerable<IOperation> DeconstructionElements(IOperation target)
+        {
+            switch (target)
+            {
+                case ITupleOperation tuple: return tuple.Elements.SelectMany(DeconstructionElements);
+                case IDeclarationExpressionOperation declaration: return DeconstructionElements(declaration.Expression);
+                default: return new[] { target };
+            }
         }
 
         private static ISymbol Target(IOperation target, Dictionary<CaptureId, ISymbol> targets)
