@@ -770,10 +770,37 @@ into the project; only the DLL in `Analyzers/` is.
 
 `Build.ps1` builds in Release and copies the DLL into `Analyzers/` only when its bytes changed,
 because a new DLL makes Unity recompile every assembly that runs the analyzer. `Check.ps1` runs the
-build, then `Test-Analyze.ps1`, which checks `Analyze.ps1`'s reporting and assembly-settings logic
-without Unity, then the tests. `Analyze.ps1` replays Unity's last compile with the editor's own compiler and
-writes findings as SARIF plus a summary under `Logs/analyzers/`; its header comment lists the
-filters (`-Assembly`, `-Rule`, `-Changed`) and exit codes.
+build, then `Test-Analyze.ps1`, which tests `Analyze.ps1` without Unity, then the tests. `Analyze.ps1`
+replays Unity's last compile with the editor's own compiler and writes findings as SARIF plus a
+summary under `Logs/analyzers/`; its header comment lists the filters (`-Assembly`, `-Rule`,
+`-Changed`) and exit codes.
+
+`Analyze.ps1` also runs on a package whose `.asmdef` files don't reference
+`TarragonFly.Analyzers.Scope`. Install the package with a `file:` path, let Unity compile once, then
+pass the analyzer DLL and a settings file yourself. A package installed from a git URL reports no
+findings.
+
+```powershell
+& Packages/com.tarragonfly.analyzers/Tools~/Analyze.ps1 `
+    -ProjectPath C:\Games\MyGame `
+    -IncludePackages `
+    -Assembly Example.Tools, Example.Tools.Editor `
+    -Analyzer Packages/com.tarragonfly.analyzers/Analyzers/TarragonFly.Analyzers.dll `
+    -AdditionalFile C:\Repos\Tools\Settings.TarragonFly.Analyzers.additionalfile `
+    -RuleSet C:\Repos\Tools\Example.ruleset
+```
+
+| Parameter | Purpose |
+|---|---|
+| `-IncludePackages` | Reports assemblies that have no sources under `Assets/` |
+| `-Analyzer` | Adds the DLL, which Unity leaves out of an assembly without the scope reference |
+| `-AdditionalFile` | Settings file whose `analyze_paths` names the package folder. The default is `Assets/` |
+| `-RuleSet` | Optional. The default is the assembly's own rule set, or the default severities when it has none |
+
+For source files outside the project, start the `analyze_paths` entry at the first `Assets/`,
+`Packages/` or `Library/` folder in their path. A package in `C:\Repos\Tools\Packages\com.example.tools`
+is `Packages/com.example.tools`. Use the full path when it has none of those folders, such as
+`C:/Repos/com.example.tools`.
 
 Each rule lives in its own file named after its ID, such as `Rules/Performance/TF8002_StringConcatInLoop.cs`,
 and the file's opening comment is its documentation. Tests mark the expected findings inline with
