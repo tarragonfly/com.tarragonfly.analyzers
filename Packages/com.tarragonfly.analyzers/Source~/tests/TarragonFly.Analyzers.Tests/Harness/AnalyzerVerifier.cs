@@ -79,7 +79,7 @@ namespace TarragonFly.Analyzers.Tests.Harness
             references = references.AddRange(assembly.ReferencedAssemblies.Select(other => BuildReference(other.Key, other.Value, references)).ToArray());
             CSharpCompilation compilation = CSharpCompilation.Create(
                 assembly.AssemblyName, new[] { tree }, references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable, allowUnsafe: assembly.AllowUnsafe));
+                new CSharpCompilationOptions(assembly.OutputKind, nullableContextOptions: NullableContextOptions.Disable, allowUnsafe: assembly.AllowUnsafe));
 
             Diagnostic[] errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
             Assert.That(errors, Is.Empty, "The test snippet does not compile.");

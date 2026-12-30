@@ -60,6 +60,29 @@ class Spawner : SpawnerBase, ISpawner
         }
 
         [Test]
+        public void PartialMethodWithAnExternHalf_IsSkipped()
+        {
+            AnalyzerVerifier.Verify(new TooManyParametersAnalyzer(), @"
+using System.Runtime.InteropServices;
+
+static partial class NativeCalls
+{
+    [LibraryImport(""gdi32.dll"")]
+    public static partial int BitBlt(int a, int b, int c, int d, int e, int f, int g, int h);
+
+    public static partial int Blend{|TF1001:(int a, int b, int c, int d, int e, int f, int g, int h)|};
+}
+
+static partial class NativeCalls
+{
+    [DllImport(""gdi32.dll"")]
+    public static extern partial int BitBlt(int a, int b, int c, int d, int e, int f, int g, int h);
+
+    public static partial int Blend{|TF1001:(int a, int b, int c, int d, int e, int f, int g, int h)|} => 0;
+}");
+        }
+
+        [Test]
         public void InitArgsInitMethod_IsSkipped()
         {
             AnalyzerVerifier.Verify(new TooManyParametersAnalyzer(), @"

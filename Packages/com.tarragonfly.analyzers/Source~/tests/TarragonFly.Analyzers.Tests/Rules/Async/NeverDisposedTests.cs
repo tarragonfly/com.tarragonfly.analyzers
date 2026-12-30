@@ -197,5 +197,65 @@ class BloomEditor
     }
 }", assembly);
         }
+
+        [Test]
+        public void ObjectStoredInsideTheUsingThatDisposesIt_IsNotReported()
+        {
+            AnalyzerVerifier.Verify(new NeverDisposedAnalyzer(), @"
+using System;
+using System.Threading;
+
+class Export
+{
+    private CancellationTokenSource declared, block, expression, first, second, converted, plain, inBody, returned;
+
+    public void Declare()
+    {
+        using CancellationTokenSource source = declared = new CancellationTokenSource();
+        source.Cancel();
+    }
+
+    public void OpenBlock()
+    {
+        using (CancellationTokenSource source = block = new CancellationTokenSource())
+        {
+            {|TF5000:inBody = new CancellationTokenSource()|};
+        }
+    }
+
+    public void OpenExpression()
+    {
+        using (expression = new CancellationTokenSource()) { }
+    }
+
+    public void Chain()
+    {
+        using CancellationTokenSource source = first = second = new CancellationTokenSource();
+    }
+
+    public void Convert()
+    {
+        using IDisposable source = converted = new CancellationTokenSource();
+    }
+
+    public void StoreInLocal()
+    {
+        CancellationTokenSource held;
+        using CancellationTokenSource source = held = new CancellationTokenSource();
+        held.Cancel();
+    }
+
+    public void WithoutUsing()
+    {
+        CancellationTokenSource source = {|TF5000:plain = new CancellationTokenSource()|};
+        source.Cancel();
+    }
+
+    public CancellationTokenSource Return()
+    {
+        return {|TF5000:returned = new CancellationTokenSource()|};
+    }
+}");
+        }
     }
 }

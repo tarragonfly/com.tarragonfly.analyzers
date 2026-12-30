@@ -391,6 +391,35 @@ class Scenario
         }
 
         [Test]
+        public void ToUniTaskWithAttachedCancellation_IsNotReported()
+        {
+            AnalyzerVerifier.Verify(new CancellationTokenNotPassedAnalyzer(), @"
+using System.Threading;
+using Cysharp.Threading.Tasks;
+
+public struct Handle<T> { }
+
+public static class HandleExtensions
+{
+    public static UniTask<T> ToUniTask<T>(this Handle<T> handle, CancellationToken cancellationToken = default) => default;
+}
+
+public class Loader
+{
+    public UniTask<int> Return(Handle<int> handle, CancellationToken ct) => handle.ToUniTask().AttachExternalCancellation(ct);
+
+    public async UniTask Run(Handle<int> handle, CancellationToken ct)
+    {
+        await handle.ToUniTask().AttachExternalCancellation(ct);
+        await handle.ToUniTask(cancellationToken: ct);
+        await {|TF5005:handle.ToUniTask|}();
+        await {|TF5005:handle.ToUniTask|}().Preserve();
+        await {|TF5005:UniTask.Delay|}(500).AttachExternalCancellation(ct);
+    }
+}");
+        }
+
+        [Test]
         public void TokenOverloadForwardingToTheOneWithout_IsFine()
         {
             AnalyzerVerifier.Verify(new CancellationTokenNotPassedAnalyzer(), @"

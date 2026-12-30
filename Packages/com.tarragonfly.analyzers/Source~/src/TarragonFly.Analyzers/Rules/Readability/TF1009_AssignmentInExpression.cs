@@ -19,7 +19,9 @@ namespace TarragonFly.Analyzers.Rules.Readability
     // (cache = Load())), object initializer members, and the read-and-compare loop idiom: an assignment
     // compared with ==, !=, <, <=, > or >=, or tested with an is pattern, directly in an if, while, do
     // or for condition, as in "while ((line = reader.ReadLine()) != null)". A switch expression on an
-    // assignment is reported. Reported on the assignment operator.
+    // assignment is reported. An assignment through ?., such as "panel?.Count = 1;", is allowed in the
+    // same places, but reported when it's in parentheses. That includes the right side of ?? and the
+    // loop idiom. Reported on the assignment operator.
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class AssignmentInExpressionAnalyzer : ScopedAnalyzer
     {
@@ -53,6 +55,11 @@ namespace TarragonFly.Analyzers.Rules.Readability
         {
             if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)) return true;
             SyntaxNode node = SkipParenthesesUp(assignment, out SyntaxNode parent);
+            while (parent is ConditionalAccessExpressionSyntax access && access.WhenNotNull == node)
+            {
+                node = access;
+                parent = access.Parent;
+            }
             switch (parent)
             {
                 case ExpressionStatementSyntax _:

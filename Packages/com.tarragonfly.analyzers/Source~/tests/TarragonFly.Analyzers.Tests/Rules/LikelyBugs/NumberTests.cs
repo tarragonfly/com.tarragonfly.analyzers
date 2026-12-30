@@ -168,6 +168,33 @@ class Target
         }
 
         [Test]
+        public void RemainderOfALinqCount_IsNotReported()
+        {
+            AnalyzerVerifier.Verify(new OddCheckWithModulusAnalyzer(), @"
+using System.Collections.Generic;
+using System.Linq;
+
+class Steps
+{
+    public int Count() => -1;
+}
+
+class Target
+{
+    void Compare(List<int> values, IQueryable<int> query, Steps steps)
+    {
+        bool r1 = values.Count(value => value > 0) % 2 == 1;
+        bool r2 = 1 == values.Count() % 2;
+        bool r3 = values.LongCount() % 2 != 1;
+        bool r4 = Enumerable.Count(values) % 2 == 1;
+        bool r5 = {|TF2017:values.Sum() % 2 == 1|};
+        bool r6 = {|TF2017:steps.Count() % 2 == 1|};
+        bool r7 = {|TF2017:query.Count() % 2 == 1|};
+    }
+}");
+        }
+
+        [Test]
         public void NumberComparedWithConstantOutsideItsRange_IsReported()
         {
             const string Code = @"

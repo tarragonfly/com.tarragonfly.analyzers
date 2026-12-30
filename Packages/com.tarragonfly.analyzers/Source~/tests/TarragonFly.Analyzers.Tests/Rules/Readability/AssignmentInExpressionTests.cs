@@ -1,3 +1,11 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using NUnit.Framework;
 using TarragonFly.Analyzers.Rules.Readability;
 using TarragonFly.Analyzers.Tests.Harness;
@@ -132,6 +140,57 @@ class Spawner
         yield return count += 1;
     }
 }");
+        }
+
+        [Test]
+        public void NullConditionalAssignment_IsReportedOnlyInsideALargerExpression()
+        {
+            List<(string Id, TextSpan Span)> expected = new List<(string Id, TextSpan Span)>();
+            string source = Markup.Parse(@"
+class Hud
+{
+    Panel shown;
+    int? kept;
+
+    void Use(object value) { }
+
+    bool Run()
+    {
+        shown?.IsVisible = true;
+        shown?.Count += 1;
+        shown?.Child?.IsVisible = false;
+        kept = shown?.Count = 2;
+        System.Action hide = () => shown?.IsVisible = false;
+        Use(shown?.Count {|TF1009:=|} 2);
+        if ((shown?.Count {|TF1009:=|} 2) == 2) { }
+        return (shown?.IsVisible {|TF1009:=|} true) == true;
+    }
+}", expected);
+            CSharpParseOptions options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp9);
+            SyntaxNode root = new CSharp14NullConditionalAssignments().Visit(CSharpSyntaxTree.ParseText(source, options).GetRoot());
+            SyntaxTree tree = CSharpSyntaxTree.Create((CSharpSyntaxNode)root, options, "Assets/Game/Hud.cs");
+
+            ImmutableArray<Diagnostic> reported = CSharpCompilation.Create("Game", new[] { tree })
+                .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new AssignmentInExpressionAnalyzer()))
+                .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+
+            Assert.That(reported.Select(diagnostic => (diagnostic.Id, diagnostic.Location.SourceSpan)), Is.EquivalentTo(expected));
+        }
+
+        private sealed class CSharp14NullConditionalAssignments : CSharpSyntaxRewriter
+        {
+            public override SyntaxNode VisitAssignmentExpression(AssignmentExpressionSyntax node)
+            {
+                AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)base.VisitAssignmentExpression(node);
+                return MoveInsideConditionalAccess(assignment.Left, assignment);
+            }
+
+            private static ExpressionSyntax MoveInsideConditionalAccess(ExpressionSyntax target, AssignmentExpressionSyntax assignment)
+            {
+                return target is ConditionalAccessExpressionSyntax access
+                    ? access.WithWhenNotNull(MoveInsideConditionalAccess(access.WhenNotNull, assignment))
+                    : assignment.WithLeft(target);
+            }
         }
     }
 }

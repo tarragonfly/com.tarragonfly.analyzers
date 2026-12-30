@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using TarragonFly.Analyzers.Frameworks;
 
 namespace TarragonFly.Analyzers.Rules.LikelyBugs
 {
@@ -13,8 +14,9 @@ namespace TarragonFly.Analyzers.Rules.LikelyBugs
     // C# keeps the sign of x, so a negative x gives -1, not 1, and the check is false; compare with 0
     // ("x % 2 != 0") or use Math.Abs.
     //
-    // Unsigned values and Length, LongLength and Count, which can't be negative, are fine. == and !=
-    // count, in either order. Reported on the whole comparison.
+    // Unsigned values, Length, LongLength and Count, and LINQ's Enumerable.Count() and LongCount(),
+    // which can't be negative, are fine. == and != count, in either order. Reported on the whole
+    // comparison.
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class OddCheckWithModulusAnalyzer : ScopedAnalyzer
     {
@@ -45,6 +47,7 @@ namespace TarragonFly.Analyzers.Rules.LikelyBugs
             while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
             if (!(expression is BinaryExpressionSyntax remainder) || !remainder.IsKind(SyntaxKind.ModuloExpression)) return false;
             if (remainder.Left is MemberAccessExpressionSyntax access && IsNeverNegative(access.Name.Identifier.ValueText)) return false;
+            if (IsLinqCount(model.GetSymbolInfo(remainder.Left).Symbol)) return false;
             switch (model.GetTypeInfo(remainder.Left).Type?.SpecialType)
             {
                 case SpecialType.System_SByte:
@@ -60,6 +63,11 @@ namespace TarragonFly.Analyzers.Rules.LikelyBugs
         private static bool IsNeverNegative(string member)
         {
             return member == "Length" || member == "LongLength" || member == "Count";
+        }
+
+        private static bool IsLinqCount(ISymbol symbol)
+        {
+            return symbol is IMethodSymbol method && (method.Name == "Count" || method.Name == "LongCount") && SymbolNames.IsNamed(method.ContainingType, "System.Linq.Enumerable");
         }
 
         private static bool IsNonZeroConstant(SemanticModel model, ExpressionSyntax expression)

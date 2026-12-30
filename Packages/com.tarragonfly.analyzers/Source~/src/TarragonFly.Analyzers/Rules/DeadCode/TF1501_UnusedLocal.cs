@@ -13,7 +13,8 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
     //
     // Checked: locals with a computed value, local constants, pattern variables ("is Enemy enemy"),
     // out variables and deconstruction variables. Skipped: foreach and for variables, using
-    // variables (disposing is their use), and variables named "_".
+    // variables (disposing is their use), and variables named "_". A local of top-level statements
+    // counts as used when any code in the file uses it.
     //
     // Locals declared without a value, locals given a constant value and unused catch variables are
     // left to the C# compiler, which already warns about them (CS0168, CS0219) in the Unity Console.
@@ -37,7 +38,7 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
                 if (name.IsKind(SyntaxKind.None) || name.ValueText == "_") return;
                 if (!(context.SemanticModel.GetDeclaredSymbol(context.Node, context.CancellationToken) is ILocalSymbol local)) return;
 
-                SyntaxNode scopeNode = context.Node.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? context.Node.SyntaxTree.GetRoot(context.CancellationToken);
+                SyntaxNode scopeNode = context.Node.FirstAncestorOrSelf<MemberDeclarationSyntax>(member => !(member is GlobalStatementSyntax)) ?? context.Node.SyntaxTree.GetRoot(context.CancellationToken);
                 foreach (SyntaxNode node in scopeNode.DescendantNodes())
                 {
                     if (!(node is IdentifierNameSyntax identifier) || identifier.Identifier.ValueText != name.ValueText) continue;

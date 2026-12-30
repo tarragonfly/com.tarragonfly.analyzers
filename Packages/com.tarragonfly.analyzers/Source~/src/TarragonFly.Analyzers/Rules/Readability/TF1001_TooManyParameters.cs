@@ -14,8 +14,9 @@ namespace TarragonFly.Analyzers.Rules.Readability
     // together in a struct or settings object.
     //
     // Skipped, since their signature is fixed elsewhere: overrides, interface implementations, extern
-    // methods and Init(args) Init(...) methods. Operators, indexers and record parameter lists aren't
-    // checked. Reported on the parameter list.
+    // methods and Init(args) Init(...) methods. A partial method with an extern half, such as a
+    // [LibraryImport] one, counts as extern. Operators, indexers and record parameter lists aren't
+    // analyzed. Reported on the parameter list.
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class TooManyParametersAnalyzer : ScopedAnalyzer
     {
@@ -57,12 +58,8 @@ namespace TarragonFly.Analyzers.Rules.Readability
         private static bool HasFixedSignature(SyntaxNodeAnalysisContext context)
         {
             if (!(context.Node is MethodDeclarationSyntax declaration)) return false;
-            foreach (SyntaxToken modifier in declaration.Modifiers)
-            {
-                if (modifier.IsKind(SyntaxKind.ExternKeyword)) return true;
-            }
             IMethodSymbol method = context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken);
-            return method != null && (BaseMembers.IsOverrideOrImplementation(method) || InitArgs.IsInitMethod(method));
+            return method != null && (method.IsExtern || BaseMembers.IsOverrideOrImplementation(method) || InitArgs.IsInitMethod(method));
         }
     }
-}
+}

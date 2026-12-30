@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using TarragonFly.Analyzers.Rules.DeadCode;
 using TarragonFly.Analyzers.Tests.Harness;
@@ -143,5 +144,34 @@ class Derived : Base, IHandler
 
 delegate void Callback<T>();");
         }
-    }
+
+        [Test]
+        public void LocalsOfTopLevelStatements_CountUsesInTheWholeFile()
+        {
+            AnalyzerVerifier.Verify(new UnusedLocalAnalyzer(), @"
+using System;
+using System.IO;
+using System.Text;
+
+UTF8Encoding usedByUsing = new UTF8Encoding(false);
+using StreamReader input = new StreamReader(Console.OpenStandardInput(), usedByUsing);
+UTF8Encoding usedByStatement = new UTF8Encoding(false);
+Console.WriteLine(usedByStatement.EncodingName);
+int usedByLocalFunction = Console.Read();
+int {|TF1501:hidden|} = Console.Read();
+Print();
+
+void Print()
+{
+    int {|TF1501:inner|} = Console.Read();
+    Console.WriteLine(usedByLocalFunction);
 }
+
+class Door
+{
+    private int hidden = 1;
+    public int Hidden() => hidden;
+}", new SnippetAssembly { OutputKind = OutputKind.ConsoleApplication });
+        }
+    }
+}

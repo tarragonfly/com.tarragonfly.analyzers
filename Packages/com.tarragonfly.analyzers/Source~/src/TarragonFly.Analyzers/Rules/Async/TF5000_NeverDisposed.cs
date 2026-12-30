@@ -23,15 +23,17 @@ namespace TarragonFly.Analyzers.Rules.Async
     // or closed anywhere (Dispose, DisposeAsync or Close, ?. included), used in a using, passed to a
     // method or constructor, returned, or stored somewhere else, also through "?:" or "??"; handing a
     // token source to an owner such as AudioManager.StoreMusicFadeCts(cts) counts. A lambda that only
-    // uses it doesn't. MemoryStream, StringReader, StringWriter, tasks, the render pipelines'
-    // PropertyFetcher and ShaderGraph's ShaderStringBuilder hold nothing that needs disposing (the last
-    // two are IDisposable only for using blocks) and aren't checked. Neither is SemaphoreSlim, whose
-    // Dispose only frees the wait handle that reading AvailableWaitHandle creates. Nor are objects whose Dispose() is
-    // empty in source; an UnsafeList<T> made from a pointer, which only views memory the caller owns,
-    // such as stackalloc memory; native collections made with Allocator.Temp, which Unity frees at the
-    // end of the frame; and [DeallocateOnJobCompletion] fields, which the job system frees. Any other
-    // object made from a pointer is checked, since its Dispose may free that memory. Reported on each
-    // creation.
+    // uses it doesn't. A field or local set inside the using that disposes the object is fine, as in
+    // "using CancellationTokenSource source = _current = new CancellationTokenSource();".
+    // MemoryStream, StringReader, StringWriter, tasks, the render pipelines' PropertyFetcher and
+    // ShaderGraph's ShaderStringBuilder hold nothing that needs disposing (the last two are
+    // IDisposable only for using blocks) and aren't analyzed. Neither is SemaphoreSlim, whose Dispose
+    // only frees the wait handle that reading AvailableWaitHandle creates. Nor are objects whose
+    // Dispose() is empty in source; an UnsafeList<T> made from a pointer, which only views memory the
+    // caller owns, such as stackalloc memory; native collections made with Allocator.Temp, which Unity
+    // frees at the end of the frame; and [DeallocateOnJobCompletion] fields, which the job system
+    // frees. Any other object made from a pointer is analyzed, since its Dispose may free that memory.
+    // Reported on each creation.
     //
     // System.Threading.Timer is checked too; an undisposed Timer keeps firing. A static readonly field
     // is a singleton kept for the whole run, such as a shared HttpClient or pool, and isn't checked.
@@ -75,7 +77,7 @@ namespace TarragonFly.Analyzers.Rules.Async
                 if (SymbolNames.HasAttribute(field, "Unity.Collections.DeallocateOnJobCompletionAttribute")) return;
                 if (reference.Parent is ISimpleAssignmentOperation assignment && assignment.Target == reference)
                 {
-                    if (IsCreation(assignment.Value)) fieldCreations.GetOrAdd(field, _ => new ConcurrentBag<SyntaxNode>()).Add(assignment.Syntax);
+                    if (IsCreation(assignment.Value) && !IsDisposedByUsing(assignment)) fieldCreations.GetOrAdd(field, _ => new ConcurrentBag<SyntaxNode>()).Add(assignment.Syntax);
                     return;
                 }
                 if (IsDisposedOrHandedOn(reference)) fieldsDisposedOrHandedOn[field] = true;
@@ -125,12 +127,10 @@ namespace TarragonFly.Analyzers.Rules.Async
                 switch (operation)
                 {
                     case IVariableDeclaratorOperation declarator when declarator.Initializer != null && IsCreation(declarator.Initializer.Value):
-                        SyntaxNode statement = declarator.Syntax.Parent?.Parent;
-                        bool usingVariable = statement is UsingStatementSyntax || statement is LocalDeclarationStatementSyntax local && !local.UsingKeyword.IsKind(SyntaxKind.None);
-                        if (usingVariable) handled.Add(declarator.Symbol);
+                        if (IsUsingVariable(declarator)) handled.Add(declarator.Symbol);
                         Add(creations, declarator.Symbol, declarator.Syntax);
                         break;
-                    case ISimpleAssignmentOperation assignment when assignment.Target is ILocalReferenceOperation target && IsCreation(assignment.Value):
+                    case ISimpleAssignmentOperation assignment when assignment.Target is ILocalReferenceOperation target && IsCreation(assignment.Value) && !IsDisposedByUsing(assignment):
                         Add(creations, target.Local, assignment.Syntax);
                         break;
                     case ILocalReferenceOperation reference when IsDisposedOrHandedOn(reference):
@@ -143,6 +143,20 @@ namespace TarragonFly.Analyzers.Rules.Async
                 if (handled.Contains(entry.Key)) continue;
                 foreach (SyntaxNode creation in entry.Value) context.ReportDiagnostic(Diagnostic.Create(Rule, creation.GetLocation(), entry.Key.Name));
             }
+        }
+
+        private static bool IsDisposedByUsing(ISimpleAssignmentOperation assignment)
+        {
+            IOperation value = assignment;
+            while (value.Parent is IConversionOperation || value.Parent is ISimpleAssignmentOperation) value = value.Parent;
+            return value.Parent is IUsingOperation
+                || value.Parent is IVariableInitializerOperation initializer && initializer.Parent is IVariableDeclaratorOperation declarator && IsUsingVariable(declarator);
+        }
+
+        private static bool IsUsingVariable(IVariableDeclaratorOperation declarator)
+        {
+            SyntaxNode statement = declarator.Syntax.Parent?.Parent;
+            return statement is UsingStatementSyntax || statement is LocalDeclarationStatementSyntax local && !local.UsingKeyword.IsKind(SyntaxKind.None);
         }
 
         private static void Add(Dictionary<ILocalSymbol, List<SyntaxNode>> creations, ILocalSymbol local, SyntaxNode creation)

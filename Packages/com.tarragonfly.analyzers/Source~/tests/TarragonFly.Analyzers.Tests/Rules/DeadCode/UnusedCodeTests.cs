@@ -416,5 +416,35 @@ public struct Header
     private int reserved;
 }");
         }
+
+        [Test]
+        public void PositionalPropertiesOfPrivateRecords_AreNotReported()
+        {
+            AnalyzerVerifier.Verify(new UnusedPrivateMemberAnalyzer(), @"
+using System.Collections.Generic;
+
+class Strokes
+{
+    private sealed record Look(string Rule, double Scale);
+
+    private sealed record Pair(int First, int Second)
+    {
+        public int {|TF1500:Unused|} { get; set; }
+        public int {|TF1500:Sum|} => First + Second;
+    }
+
+    private sealed record {|TF1500:NeverUsed|}(int Value);
+
+    private readonly HashSet<Look> known = new HashSet<Look>();
+
+    public bool IsKnown(string rule, double scale) => known.Contains(new Look(rule, scale));
+
+    public int Add()
+    {
+        (int first, int second) = new Pair(1, 2);
+        return first + second;
+    }
+}");
+        }
     }
 }

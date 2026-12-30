@@ -27,7 +27,9 @@ namespace TarragonFly.Analyzers.Rules.Async
     // at hand when an enclosing method, lambda or local function has a CancellationToken parameter,
     // or the type itself declares a CancellationToken or CancellationTokenSource field or property;
     // locals and inherited members don't count. CancellationToken.None is a deliberate choice and
-    // fine. TrySetCanceled, SetCanceled and FromCanceled aren't checked: their token only labels the
+    // fine. So is ToUniTask() when its result goes straight into AttachExternalCancellation, as in
+    // "handle.ToUniTask().AttachExternalCancellation(ct)"; any other call chained that way counts.
+    // TrySetCanceled, SetCanceled and FromCanceled aren't analyzed: their token only labels the
     // exception they make. A call on this object to one of the type's own methods is fine when that
     // method, or a method of the type it calls on this object in turn, already reads the field or
     // property the token would come from. The usual case: ShowAsync goes through a RunTransitionAsync
@@ -61,10 +63,9 @@ namespace TarragonFly.Analyzers.Rules.Async
             }), SyntaxKind.InvocationExpression);
         }
 
-        // Also used by TF5103, which doesn't report where this rule already does.
         internal static bool MissesToken(SemanticModel model, InvocationExpressionSyntax invocation, IInvocationOperation operation)
         {
-            if (TokenOnlyLabelsTheException(operation.TargetMethod.Name)) return false;
+            if (TokenOnlyLabelsTheException(operation.TargetMethod.Name) || IsToUniTaskWithAttachedCancellation(invocation, operation.TargetMethod)) return false;
             bool takesToken = false;
             foreach (IArgumentOperation argument in operation.Arguments)
             {
@@ -78,6 +79,12 @@ namespace TarragonFly.Analyzers.Rules.Async
         private static bool TokenOnlyLabelsTheException(string name)
         {
             return name == "TrySetCanceled" || name == "SetCanceled" || name == "FromCanceled";
+        }
+
+        private static bool IsToUniTaskWithAttachedCancellation(InvocationExpressionSyntax invocation, IMethodSymbol method)
+        {
+            return method.Name == "ToUniTask" && invocation.Parent is MemberAccessExpressionSyntax access
+                && access.Name.Identifier.ValueText == "AttachExternalCancellation" && access.Parent is InvocationExpressionSyntax;
         }
 
         // The method, constructor or accessor the call is in, outside any lambda or local function.
