@@ -448,6 +448,37 @@ public struct Header
         }
 
         [Test]
+        public void DisposeOfRefStructs_IsNotReported()
+        {
+            AnalyzerVerifier.Verify(new UnusedPrivateMemberAnalyzer(), @"
+class Masks
+{
+    private readonly ref struct Mask
+    {
+        public void Dispose() { }
+        public void {|TF1500:Clear|}() { }
+    }
+
+    private ref struct Row
+    {
+        public int Count;
+        public void {|TF1500:Dispose|}(int count) { }
+    }
+
+    private struct Tile
+    {
+        public void {|TF1500:Dispose|}() { }
+    }
+
+    public object Read()
+    {
+        using Mask mask = new Mask();
+        return new Row().Count > 0 ? null : (object)new Tile();
+    }
+}");
+        }
+
+        [Test]
         public void PositionalPropertiesOfPrivateRecords_AreNotReported()
         {
             AnalyzerVerifier.Verify(new UnusedPrivateMemberAnalyzer(), @"

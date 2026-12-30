@@ -40,12 +40,13 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
     // Constructors, overrides, interface implementations, event handlers taking (object sender,
     // EventArgs e), Deconstruct, GetEnumerator and GetAwaiter, enum members, which Enum.GetNames,
     // casts and saved numbers reach without their names, fields of [Serializable] types, fields of
-    // [StructLayout] types, which set the size and offsets native code expects, and the positional
-    // properties of a record, which its generated Equals, GetHashCode and Deconstruct use, aren't
-    // analyzed; nor are the accessors of a property with an attribute or a [field: ...] one. Methods
-    // wired to a UnityEvent in a scene or prefab are invisible to the code; mark them
-    // [UsedImplicitly]. Reported on the member name, on the accessor, or on the whole field
-    // declaration when none of its fields is used.
+    // [StructLayout] types, which set the size and offsets native code expects, the positional
+    // properties of a record, which its generated Equals, GetHashCode and Deconstruct use, and void
+    // Dispose() without parameters on a ref struct, which a using calls by name, aren't analyzed; nor
+    // are the accessors of a property with an attribute or a [field: ...] one. Methods wired to a
+    // UnityEvent in a scene or prefab are invisible to the code; mark them [UsedImplicitly]. Reported
+    // on the member name, on the accessor, or on the whole field declaration when none of its fields
+    // is used.
     //
     // Members of Unity objects, such as MonoBehaviours, are checked too, with the Unity and Odin uses
     // above. And a string literal holding a member's name anywhere in the assembly counts as a use,
@@ -194,7 +195,7 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
             {
                 case IMethodSymbol method:
                     if (method.MethodKind != MethodKind.Ordinary || !method.ExplicitInterfaceImplementations.IsEmpty || method.IsOverride || method.IsVirtual || method.IsAbstract) return false;
-                    if (PatternMethods.Contains(method.Name) || method.PartialDefinitionPart != null || IsEventHandler(method)) return false;
+                    if (PatternMethods.Contains(method.Name) || method.PartialDefinitionPart != null || IsEventHandler(method) || IsRefStructDispose(method)) return false;
                     return !IsUnityCallback(method) && !IsAnimationEventReceiver(method);
                 case IPropertySymbol property:
                     return property.ExplicitInterfaceImplementations.IsEmpty && !property.IsOverride && !property.IsVirtual && !property.IsAbstract && !IsPositional(property);
@@ -225,6 +226,11 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
                 if (accessor.MethodKind == MethodKind.PropertyGet && !privateAccessor && IsAutoAccessor(accessor)) continue;
                 yield return accessor;
             }
+        }
+
+        private static bool IsRefStructDispose(IMethodSymbol method)
+        {
+            return method.Name == "Dispose" && method.ReturnsVoid && method.Parameters.IsEmpty && method.ContainingType.IsRefLikeType;
         }
 
         private static bool IsPositional(IPropertySymbol property)
