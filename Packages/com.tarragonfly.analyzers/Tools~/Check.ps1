@@ -5,7 +5,7 @@ Builds and tests TarragonFly.Analyzers in one command.
 .DESCRIPTION
 Runs three steps. A failed build stops there.
   1. Build.ps1: Release build, with the DLL copied into Analyzers/ when it changed.
-  2. Test-Analyze.ps1: replay reporting and removed-settings checks.
+  2. Test-Analyze.ps1: replay reporting, removed settings and a package without the scope reference.
   3. dotnet test: the analyzer tests.
 
 Exit codes: 0 every step passed, 1 a step failed.

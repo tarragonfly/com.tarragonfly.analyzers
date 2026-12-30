@@ -15,8 +15,8 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
 
-function Assert-Equal($Actual, $Expected, [string] $Check) {
-    if ($Actual -ne $Expected) { throw "${Check}: expected '$Expected', got '$Actual'." }
+function Assert-Equal($Actual, $Expected, [string] $Behavior) {
+    if ($Actual -ne $Expected) { throw "${Behavior}: expected '$Expected', got '$Actual'." }
 }
 
 $changed = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -48,6 +48,61 @@ try {
     Assert-Equal @(Get-MissingAssemblySettings @('Assets/Game/Shared.asmref') $scratch $since -AfterCompile).Count 1 'Removal committed after the compile'
 }
 finally {
+    if (Test-Path -LiteralPath $scratch) { [IO.Directory]::Delete($scratch, $true) }
+}
+
+$scratch = Join-Path $TempRoot ([guid]::NewGuid().ToString('N'))
+$editorData = Join-Path $scratch 'Editor/Data'
+$compilerLink = Join-Path $editorData 'DotNetSdkRoslyn'
+$runtimeLink = Join-Path $editorData 'NetCoreRuntime'
+try {
+    $dotnetFolder = Split-Path -Parent (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
+    $compilerFolder = Join-Path $dotnetFolder "sdk/$(& dotnet --version)/Roslyn/bincore"
+    $project = Join-Path $scratch 'Game'
+    $buildGraph = Join-Path $project 'Library/Bee/artifacts/1.dag'
+    $packageSource = Join-Path $scratch 'Clone/Packages/com.example.tools/Runtime/Door.cs'
+    foreach ($folder in @($editorData, (Join-Path $project 'Assets'), (Join-Path $project 'ProjectSettings'), $buildGraph, (Split-Path -Parent $packageSource))) {
+        [void][IO.Directory]::CreateDirectory($folder)
+    }
+    [void](New-Item -ItemType Junction -Path $compilerLink -Target $compilerFolder)
+    [void](New-Item -ItemType Junction -Path $runtimeLink -Target $dotnetFolder)
+
+    $settingsFile = Join-Path $scratch 'Settings.TarragonFly.Analyzers.additionalfile'
+    $ruleSet = Join-Path $scratch 'Package.ruleset'
+    [IO.File]::WriteAllText((Join-Path $project 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 6000.0.0f1')
+    [IO.File]::WriteAllText($packageSource, 'public class Door { private int Unused() => 1; }')
+    [IO.File]::WriteAllText($settingsFile, 'analyze_paths = Packages/com.example.tools')
+    [IO.File]::WriteAllText($ruleSet, '<RuleSet Name="Package" ToolsVersion="10.0"><Rules AnalyzerId="TarragonFly.Analyzers" RuleNamespace="TarragonFly.Analyzers"><Rule Id="TF1020" Action="None" /></Rules></RuleSet>')
+    [IO.File]::WriteAllLines((Join-Path $buildGraph 'Example.Tools.rsp'), @(
+        '-target:library'
+        '-nostdlib'
+        '-define:UNITY_EDITOR'
+        '-out:"Library/Bee/artifacts/1.dag/Example.Tools.dll"'
+        '-refout:"Library/Bee/artifacts/1.dag/Example.Tools.ref.dll"'
+        "-r:`"$([object].Assembly.Location)`""
+        "`"$($packageSource -replace '\\', '/')`""
+    ))
+
+    $outputDir = Join-Path $scratch 'Output'
+    $arguments = @{
+        ProjectPath = $project
+        EditorPath = Join-Path $scratch 'Editor'
+        OutputDir = $outputDir
+        IncludePackages = $true
+        Assembly = 'Example.Tools'
+        Analyzer = Join-Path $PSScriptRoot '../Analyzers/TarragonFly.Analyzers.dll'
+        AdditionalFile = $settingsFile
+        RuleSet = $ruleSet
+    }
+    & $scriptPath @arguments -WarningAction SilentlyContinue 6> $null
+    if ($LASTEXITCODE -ne 0) { throw "Package without the scope reference: $([IO.File]::ReadAllText((Join-Path $outputDir 'analysis-errors.json')))" }
+    $findings = @([IO.File]::ReadAllText((Join-Path $outputDir 'findings.json')) | ConvertFrom-Json | ForEach-Object { $_ })
+    Assert-Equal (@($findings | ForEach-Object { "$($_.Rule) in $($_.Assembly)" }) -join ', ') 'TF1500 in Example.Tools' 'Package without the scope reference'
+}
+finally {
+    foreach ($link in @($compilerLink, $runtimeLink)) {
+        if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+    }
     if (Test-Path -LiteralPath $scratch) { [IO.Directory]::Delete($scratch, $true) }
 }
 Write-Host 'Replay script tests passed.'
