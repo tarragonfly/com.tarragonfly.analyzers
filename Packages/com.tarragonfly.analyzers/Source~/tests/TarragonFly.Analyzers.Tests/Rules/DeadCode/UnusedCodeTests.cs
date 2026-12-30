@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using TarragonFly.Analyzers.Rules.DeadCode;
 using TarragonFly.Analyzers.Tests.Harness;
@@ -214,6 +215,35 @@ public class Services
         return FindAll<object>().Length;
     }
 }");
+        }
+
+        [Test]
+        public void LocalFunctionsOfTopLevelStatements_CountUsesInTheWholeFile()
+        {
+            AnalyzerVerifier.Verify(new UnusedPrivateMemberAnalyzer(), @"
+using System;
+
+CalledByStatement();
+Action later = () => CalledInLambda();
+later();
+
+void CalledByStatement()
+{
+    void {|TF1500:UnusedInside|}() { }
+    void UsedInside() { }
+    UsedInside();
+    CalledByLocalFunction<Door>();
+}
+
+void CalledByLocalFunction<T>() { }
+void CalledInLambda() { }
+void {|TF1500:Open|}() { }
+
+class Door
+{
+    public void Use() { Open(); }
+    private void Open() { }
+}", new SnippetAssembly { OutputKind = OutputKind.ConsoleApplication });
         }
 
         [Test]

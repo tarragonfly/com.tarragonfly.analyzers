@@ -27,8 +27,9 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
     // feature it was written for. Remove it.
     //
     // Any mention by name counts as a use, including nameof() and a call from the member itself; for
-    // accessors, nameof() counts as both a read and a write. Also counted as used: Unity messages, such
-    // as Update, OnValidate, OnPostprocessAllAssets and OnWillSaveAssets, plus EditorWindow.ShowButton,
+    // accessors, nameof() counts as both a read and a write. A local function of top-level statements
+    // counts as used when any code in the file uses it. Also counted as used: Unity messages, such as
+    // Update, OnValidate, OnPostprocessAllAssets and OnWillSaveAssets, plus EditorWindow.ShowButton,
     // OnDidApplyAnimationProperties and __internalAwake; animation event receivers, which are methods
     // of a MonoBehaviour taking one AnimationEvent; members with an attribute, which covers
     // [RuntimeInitializeOnLoadMethod], [MenuItem], [ContextMenu], [Preserve], [UsedImplicitly],
@@ -173,12 +174,12 @@ namespace TarragonFly.Analyzers.Rules.DeadCode
             if (local.AttributeLists.Count > 0) return;
             SyntaxNode owner = local.Parent;
             while (owner != null && !(owner is MemberDeclarationSyntax) && !(owner is AnonymousFunctionExpressionSyntax)) owner = owner.Parent;
+            if (owner is GlobalStatementSyntax) owner = owner.Parent;
             if (owner == null || !(context.SemanticModel.GetDeclaredSymbol(local, context.CancellationToken) is IMethodSymbol symbol)) return;
             foreach (SimpleNameSyntax name in owner.DescendantNodes().OfType<SimpleNameSyntax>())
             {
                 if (name.Identifier.ValueText != symbol.Name) continue;
                 SymbolInfo info = context.SemanticModel.GetSymbolInfo(name, context.CancellationToken);
-                // A generic local function is used through a constructed copy, such as Find<Enemy>.
                 if (SymbolEqualityComparer.Default.Equals(info.Symbol?.OriginalDefinition, symbol)) return;
                 if (info.CandidateSymbols.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, symbol))) return;
             }
