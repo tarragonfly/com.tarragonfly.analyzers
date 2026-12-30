@@ -183,7 +183,7 @@ class CustomText : TextMeshProUGUI
 
 	[TestCase("label.text = builder.ToString();", "public override string text { get; set; }")]
 	[TestCase("label.text = builder.ToString();", "public new string text { get; set; }")]
-	[TestCase("label.SetText(builder.ToString());", "public new void SetText(string sourceText, bool syncTextInputBox = true) { }")]
+	[TestCase("label.SetText(builder.ToString());", "public new void SetText(string sourceText) { }")]
 	public async Task CustomTextMembers(string statement, string member)
 	{
 		var source = CreateSource(statement, "StringBuilder builder", "CustomText")
