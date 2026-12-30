@@ -13,11 +13,11 @@ namespace TarragonFly.Analyzers.Testing
     // Linked into the test project, which copies the stubs next to its output.
     public static class StubAssemblies
     {
-        // Only the .NET runtime's own assemblies: the test host also lists its dependencies, such as
-        // NUnit itself, which would clash with the NUnit stub.
         public static readonly ImmutableArray<MetadataReference> Platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
             .Split(Path.PathSeparator)
-            .Where(path => path.Length > 0 && string.Equals(Path.GetDirectoryName(path), RuntimeFolder, StringComparison.OrdinalIgnoreCase))
+            .Where(path => path.Length > 0)
+            .Select(path => Path.Combine(RuntimeFolder, Path.GetFileName(path)))
+            .Where(File.Exists)
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToImmutableArray();
 
